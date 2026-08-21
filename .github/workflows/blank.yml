@@ -1,0 +1,64 @@
+# This is a basic workflow to help you get started with Actions
+
+name: ML CI pipeline
+
+
+on:
+  pull_request:
+    branches: [ main, develop ]
+   
+  push:
+    branches: [ "main" ]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11"]
+
+  steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Lint (flake8 / ruff)
+        run: ruff check src/ tests/
+
+      - name: Type check
+        run: mypy src/
+
+      - name: Run unit tests
+        run: pytest tests/unit --cov=src --cov-report=xml -v
+
+      - name: Run data validation tests
+        run: pytest tests/data -v
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+
+  model-smoke-test:
+    needs: lint-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r requirements.txt
+      - name: Train on tiny sample to catch pipeline breakage
+        run: python src/models/train.py --config configs/smoke_test.yaml --max-rows 200
+
